@@ -47,9 +47,9 @@ class Discriminator(nn.Module):
         return self.model(img)
 
 
-def gradient_penalty(discriminator, real, fake):
+def gradient_penalty(discriminator, real, fake, *, rng=None):
     mixing_shape = (real.shape[0],) + (1,) * (real.ndim - 1)
-    alpha = torch.rand(mixing_shape, device=real.device, dtype=real.dtype)
+    alpha = torch.rand(mixing_shape, device=real.device, dtype=real.dtype, generator=rng)
     mixed = (alpha * real.detach() + (1 - alpha) * fake.detach()).requires_grad_()
     probability = discriminator(mixed)
     gradient, = torch.autograd.grad(probability.sum(), mixed, create_graph=True)
@@ -57,7 +57,7 @@ def gradient_penalty(discriminator, real, fake):
 
 
 def adversarial_step(generator, discriminator, real, noise, optimizers,
-                     method="vanilla", penalty_weight=0.1):
+                     method="vanilla", penalty_weight=10.0, *, noise_rng=None, penalty_rng=None):
     """更新一批样本，支持卷积和全连接的生成器、判别器。"""
     if method not in {"vanilla", "smoothing", "gp"}:
         raise ValueError(f"Unknown strategy {method!r}")
@@ -74,14 +74,15 @@ def adversarial_step(generator, discriminator, real, noise, optimizers,
         + loss_fn(score_fake, torch.zeros_like(score_fake))
     )
     if method == "gp":
-        loss_d = loss_d + penalty_weight * gradient_penalty(discriminator, real, fake)
+        loss_d = loss_d + penalty_weight * gradient_penalty(discriminator, real, fake, rng=penalty_rng)
     loss_d.backward()
     optimizer_d.step()
 
     discriminator.requires_grad_(False)
     try:
         optimizer_g.zero_grad()
-        score = discriminator(fake)
+        fresh = torch.randn(noise.shape, device=noise.device, dtype=noise.dtype, generator=noise_rng)
+        score = discriminator(generator(fresh))
         loss_g = loss_fn(score, torch.full_like(score, label))
         loss_g.backward()
         optimizer_g.step()

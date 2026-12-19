@@ -1,6 +1,6 @@
 # AI-SEC 人工智能基础实验开源报告
 
-2026 年 12 月 17 日 · GitHub 发布版
+2026 年 12 月 19 日 · GitHub 发布版
 
 ## 1. 项目概要
 
@@ -17,7 +17,7 @@
 | B03 | LeNet 由两层卷积和三层全连接组成，输出十类 logits | MNIST 输入先转换到 [0,1]，再按均值 0.1307、标准差 0.3081 归一化 |
 | B04 | 从 torchvision 加载 COCO Faster R-CNN，按置信度筛框 | 使用官方权重对应的图像预处理和类别表，CUDA 计时需同步 |
 | B05 | 对标量序列做二分类，取 RNN 最后一层隐状态送入分类头 | 明确正类模式 [7,5] 与负样本构造，检查两类的误报与漏报 |
-| B06 | Embedding→LSTM→Linear，预测下一字符并按温度采样 | 沿文本顺序切分训练和验证，保存字符表及其索引顺序 |
+| B06 | Embedding→LSTM→Linear，预测下一字符并按温度采样 | 先划分文本，再分别构造窗口，保留字符索引顺序 |
 | B07 | DCGAN 将四维噪声张量上采样至 28×28，交替优化 G 和 D | 真实图像缩放至 [-1,1]，D 更新时对生成图执行 detach |
 | B08 | 对照 Vanilla、单边标签平滑和梯度惩罚 | 共用初始化、数据顺序与训练轮数，固定噪声查看生成图 |
 | B09 | 表格型 Q-Learning，ε-greedy 探索并处理终止状态 | 环境地图、奖励、最大步数和随机种子应一致 |
@@ -31,6 +31,14 @@
 | B17 | BERT 池化输出接 Dropout 和四分类头，输入 attention mask | 保存 tokenizer、预训练版本、解冻范围和标签映射 |
 
 可用数据来源包括 [scikit-learn Iris](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_iris.html)、[torchvision MNIST](https://docs.pytorch.org/vision/stable/generated/torchvision.datasets.MNIST.html)、[Tiny Shakespeare](https://github.com/karpathy/char-rnn/tree/master/data/tinyshakespeare)、[NLTK Shakespeare](https://www.nltk.org/nltk_data/)、[CartPole-v1](https://gymnasium.farama.org/environments/classic_control/cart_pole/)、[Cora](https://linqs.org/datasets/) 和 [AG News](https://huggingface.co/datasets/fancyzhx/ag_news)。公开下载的数据与题包可能采用不同划分。复现时应记录数据版本、划分索引、随机种子与运行环境。
+
+### 生成模型的复现设置
+
+**B06 · 字符级 LSTM**　[训练与采样](b06_lstm.py) 使用 64 维嵌入和 128 维单层 LSTM。每个输入窗口包含 100 个字符，目标向后移动一个字符。训练窗口步长为 25，选模时验证窗口步长为 20。嵌入和隐藏输出的丢弃率分别为 0.10 和 0.20，梯度范数上限为 1。Adam 学习率默认从 0.001 余弦退火至 0.00025。按验证交叉熵最低的轮次恢复参数。生成时先读入提示文本，随后逐字传递隐藏状态和记忆状态。加载权重时须沿用对应字符表，本次词表含 62 个字符。
+
+**B07 · DCGAN**　[交替训练](b07_dcgan.py) 将形状为 `[N,100,1,1]` 的噪声映射到单通道图像，空间尺寸依次为 7、14 和 28。判别器损失为真实样本与生成样本两项二元交叉熵之和。更新判别器时切断生成图的梯度，随后固定判别器参数，用同一批生成图重新计算判别概率并更新生成器。
+
+**B08 · GAN 训练稳定性**　[三种训练策略](b08_gan_stability.py) 共用全连接网络。判别器分类损失取两项二元交叉熵的均值。平滑组将真实标签和生成器目标设为 0.9，假样本标签保持为 0。梯度惩罚组对真实图和生成图的随机插值求判别概率关于输入的梯度，计算其二范数与 1 之差的平方均值，乘以 10 加入判别器损失。生成器更新时重新采样噪声。固定初始种子后，分别用种子加 1 和加 2 创建噪声与插值随机数生成器，避免插值采样改变噪声序列。比较判别器分类损失时需单独记录惩罚项。
 
 ## 3. 本地实验记录
 

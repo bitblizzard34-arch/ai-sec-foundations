@@ -35,11 +35,12 @@ def generate_text(model, prompt, char_to_idx, length=200, temperature=0.8):
     model.eval()
     hidden, state = model.lstm(model.embedding(tokens))
     generated = []
-    for _ in range(length):
+    for step in range(length):
         probabilities = (model.fc(hidden[:, -1]) / temperature).softmax(-1)
         tokens = torch.multinomial(probabilities, 1)
         generated.append(idx_to_char[tokens.item()])
-        hidden, state = model.lstm(model.embedding(tokens), state)
+        if step + 1 < length:
+            hidden, state = model.lstm(model.embedding(tokens), state)
     return prompt + "".join(generated)
 
 
@@ -48,3 +49,51 @@ def character_windows(text, vocabulary, length=100):
     indices = torch.tensor([vocabulary[c] for c in text], dtype=torch.long)
     windows = indices.unfold(0, length + 1, 1)
     return windows[:, :-1], windows[:, 1:]
+
+def fit_text(model, train_text, valid_text, vocabulary, epochs=10, lr=0.001,
+             batch_size=64, seed=42, length=100):
+    """用分开的文本构造窗口，返回逐轮验证交叉熵并恢复最优参数。"""
+    if epochs < 1:
+        raise ValueError("epochs must be positive")
+    device = model.embedding.weight.device
+
+    def batches(text, stride, size, shuffle):
+        x, y = character_windows(text, vocabulary, length)
+        data = torch.utils.data.TensorDataset(x[::stride], y[::stride])
+        return torch.utils.data.DataLoader(
+            data, batch_size=size, shuffle=shuffle,
+            generator=torch.Generator().manual_seed(seed))
+
+    train = batches(train_text, 25, batch_size, True)
+    valid = batches(valid_text, 20, 64, False)
+    opt = torch.optim.Adam(model.parameters(), lr=lr)
+    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, epochs, eta_min=0.00025)
+    history, best, weights = [], float("inf"), None
+    for _ in range(epochs):
+        model.train()
+        for x, y in train:
+            opt.zero_grad()
+            features = nn.functional.dropout(model.embedding(x.to(device)), p=0.10)
+            hidden, _ = model.lstm(features)
+            logits = model.fc(nn.functional.dropout(hidden, p=0.20))
+            loss = nn.functional.cross_entropy(logits.flatten(0, 1), y.to(device).flatten())
+            loss.backward()
+            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            opt.step()
+        schedule.step()
+        model.eval()
+        total = count = 0
+        with torch.no_grad():
+            for x, y in valid:
+                logits = model(x.to(device)).flatten(0, 1)
+                total += nn.functional.cross_entropy(
+                    logits, y.to(device).flatten(), reduction="sum").item()
+                count += y.numel()
+        history.append(total / count)
+        if history[-1] < best:
+            best = history[-1]
+            weights = {k: v.detach().clone() for k, v in model.state_dict().items()}
+    if weights is None:
+        raise FloatingPointError("No finite validation loss")
+    model.load_state_dict(weights)
+    return history

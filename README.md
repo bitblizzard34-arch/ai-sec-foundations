@@ -45,6 +45,40 @@ B04 使用自己的图片。首次运行从 torchvision 下载 COCO 预训练权
 python b04_object_detection.py path/to/image.jpg --threshold 0.5
 ```
 
+B06–B08 的[训练设置](OPEN_SOURCE_REPORT.md#生成模型的复现设置)和以下示例使用相同的接口。在仓库根目录运行，使用短文本和模拟图像检查训练流程。真实实验需要自行准备独立的训练与验证文本，以及归一化到 [-1, 1] 的灰度图像。
+
+```python
+import torch
+import b06_lstm as text
+import b07_dcgan as dc
+import b08_gan_stability as gan
+
+torch.manual_seed(42)
+train, valid = "abc cab " * 40, "bac abc " * 20
+vocab = {c: i for i, c in enumerate(sorted(set(train)))}
+model = text.LSTMTextGenerator(len(vocab))
+print(text.fit_text(model, train, valid, vocab, epochs=2))
+print(text.generate_text(model, "ab", vocab, length=20))
+
+real = torch.rand(4, 1, 28, 28) * 2 - 1
+for method in ("dcgan", "vanilla", "smoothing", "gp"):
+    torch.manual_seed(42)
+    module = dc if method == "dcgan" else gan
+    g, d = module.Generator(), module.Discriminator()
+    opts = tuple(torch.optim.Adam(net.parameters(), lr=2e-4, betas=(0.5, 0.999))
+                 for net in (g, d))
+    rng = torch.Generator().manual_seed(43)
+    if module is dc:
+        z = torch.randn(4, 100, 1, 1, generator=rng)
+        losses = dc.dcgan_step(g, d, real, z, opts)
+    else:
+        z = torch.randn(4, 100, generator=rng)
+        losses = gan.adversarial_step(
+            g, d, real, z, opts, method=method, noise_rng=rng,
+            penalty_rng=torch.Generator().manual_seed(44))
+    print(method, losses)  # 判别器损失、生成器损失
+```
+
 B10 在本地 Gymnasium 环境训练。每回合使用不同的确定性种子。
 
 ```bash
