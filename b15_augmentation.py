@@ -1,4 +1,4 @@
-"""使用相同 LeNet 对比 MNIST 原图与仿射增强。"""
+"""B15 · LeNet 数据增强对比"""
 
 from copy import deepcopy
 

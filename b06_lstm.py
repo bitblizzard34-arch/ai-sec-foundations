@@ -1,4 +1,4 @@
-"""字符级语言模型。"""
+"""B06 · LSTM 文本生成"""
 
 import torch
 from torch import nn

@@ -1,4 +1,4 @@
-"""BERT 池化输出连接四分类头。支持外部预训练权重及离线构造。"""
+"""B17 · BERT 新闻分类微调"""
 
 import torch
 from torch import nn

@@ -1,4 +1,4 @@
-# AI-SEC 人工智能基础实验
+# AI-SEC 基础实验
 
 [中文解题报告与成绩表](OPEN_SOURCE_REPORT.md) · [离线检查](smoke_check.py) · [MIT 许可](LICENSE)
 

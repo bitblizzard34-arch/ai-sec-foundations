@@ -1,4 +1,4 @@
-"""长度 20 的数字序列中是否出现相邻的 7、5。"""
+"""B05 · RNN 序列模式分类"""
 
 import math
 from copy import deepcopy

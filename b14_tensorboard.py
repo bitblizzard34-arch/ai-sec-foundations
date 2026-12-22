@@ -1,4 +1,4 @@
-"""CNN 分类器及 TensorBoard 日志。"""
+"""B14 · CNN 训练与 TensorBoard 日志"""
 
 import torch
 from torch import nn

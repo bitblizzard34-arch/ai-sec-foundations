@@ -1,4 +1,4 @@
-# AI-SEC 基础题库 17 题解题报告
+# AI-SEC 解题报告
 
 2026 年 12 月 22 日更新 · [运行与依赖](README.md) · [离线检查](smoke_check.py)
 

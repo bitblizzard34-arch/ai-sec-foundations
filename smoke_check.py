@@ -1,4 +1,4 @@
-"""检查 17 个实验模块的关键前向、数值和更新接口。"""
+"""B01–B17 离线检查"""
 
 import math
 from types import SimpleNamespace

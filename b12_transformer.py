@@ -1,4 +1,4 @@
-"""Transformer 新闻分类编码器。"""
+"""B12 · Transformer 新闻分类"""
 
 import math
 
