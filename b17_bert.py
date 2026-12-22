@@ -44,3 +44,32 @@ class NewsDataset(Dataset):
             encoded["attention_mask"].squeeze(0),
             torch.tensor(self.labels[index], dtype=torch.long),
         )
+
+
+def finetune_epoch(model, train_loader, lr=3e-5, warmup_ratio=0.1, bf16=False):
+    """执行一轮预热和余弦衰减。接收 NewsDataset 对应的 DataLoader。"""
+    import math
+
+    device = next(model.parameters()).device
+    steps = len(train_loader)
+    if not steps or not 0 <= warmup_ratio < 1:
+        raise ValueError("Check loader size and warmup ratio")
+    warmup = int(steps * warmup_ratio)
+    opt = torch.optim.AdamW(model.parameters(), lr=lr)
+    model.train()
+    total, count = 0.0, 0
+    for step, (ids, mask, labels) in enumerate(train_loader):
+        progress = max(0, step - warmup) / (steps - warmup)
+        factor = (step + 1) / warmup if step < warmup else (1 + math.cos(math.pi * progress)) / 2
+        opt.param_groups[0]["lr"] = lr * factor
+        opt.zero_grad(set_to_none=True)
+        with torch.autocast(device.type, dtype=torch.bfloat16, enabled=bf16):
+            logits = model(ids.to(device), mask.to(device))
+            loss = nn.functional.cross_entropy(logits, labels.to(device))
+        loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step()
+        total += loss.item() * len(ids)
+        count += len(ids)
+    model.eval()
+    return total / count

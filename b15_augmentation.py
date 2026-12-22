@@ -1,5 +1,7 @@
 """使用相同 LeNet 对比 MNIST 原图与仿射增强。"""
 
+from copy import deepcopy
+
 from torchvision import transforms
 
 from b03_lenet import LeNet
@@ -16,4 +18,5 @@ def training_transform(augment=False):
 
 
 def build_comparison():
-    return {"baseline": LeNet(), "augmented": LeNet()}
+    baseline = LeNet()
+    return {"baseline": baseline, "augmented": deepcopy(baseline)}

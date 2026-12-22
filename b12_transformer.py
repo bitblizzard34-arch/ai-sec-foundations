@@ -50,9 +50,10 @@ class MultiHeadAttention(nn.Module):
 
 class TransformerEncoderLayer(nn.Module):
 
-    def __init__(self, embed_dim, num_heads, hidden_dim):
+    def __init__(self, embed_dim, num_heads, hidden_dim, dropout=0.15):
         super().__init__()
 
+        self.dropout = nn.Dropout(dropout)
         self.attention = MultiHeadAttention(embed_dim, num_heads)
 
         self.norm1 = nn.LayerNorm(embed_dim)
@@ -66,30 +67,62 @@ class TransformerEncoderLayer(nn.Module):
 
     def forward(self, x):
         attn = self.attention(x)
-        x = self.norm1(x + attn)   # 残差连接 + LayerNorm
+        x = self.norm1(x + self.dropout(attn))   # 残差连接 + LayerNorm
 
         output = self.ffn(x)
-        x = self.norm2(x + output)  # 残差连接 + LayerNorm
+        x = self.norm2(x + self.dropout(output))  # 残差连接 + LayerNorm
 
         return x
 
 
 class TransformerEncoder(nn.Module):
 
-    def __init__(self, vocab_size):
+    def __init__(self, vocab_size, dropout=0.15):
         super().__init__()
 
         self.embedding = nn.Embedding(vocab_size, EMBED_DIM)
         self.position_embedding = nn.Embedding(MAX_LEN, EMBED_DIM)
-        self.layers = nn.ModuleList([TransformerEncoderLayer(EMBED_DIM, NUM_HEADS, HIDDEN_DIM)
+        self.layers = nn.ModuleList([TransformerEncoderLayer(EMBED_DIM, NUM_HEADS, HIDDEN_DIM, dropout)
                                      for _ in range(NUM_LAYERS)])
         self.classifier = nn.Linear(EMBED_DIM, NUM_CLASSES)
 
     def forward(self, x):
-        batch_size = x.size(0)
-
         positions = torch.arange(x.size(1), device=x.device).unsqueeze(0)
         x = self.embedding(x) + self.position_embedding(positions)
         for layer in self.layers:
             x = layer(x)
         return self.classifier(x.mean(dim=1))
+
+
+def fit_encoder(model, train_loader, *, pad_id, unk_id, epochs=16, lr=3e-4,
+                embedding_decay=0.0, weight_decay=0.01):
+    """仅替换训练批中的非填充词。词表及特殊标记编号由调用者提供。"""
+    if pad_id == unk_id or epochs < 1:
+        raise ValueError("Use distinct PAD and UNK ids and positive epochs")
+    device = model.embedding.weight.device
+    opt = torch.optim.AdamW([
+        {"params": [model.embedding.weight], "weight_decay": embedding_decay},
+        {"params": [p for p in model.parameters() if p is not model.embedding.weight],
+         "weight_decay": weight_decay},
+    ], lr=lr)
+    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
+    history = []
+    for _ in range(epochs):
+        model.train()
+        total, count = 0.0, 0
+        for ids, labels in train_loader:
+            ids, labels = ids.to(device), labels.to(device)
+            replace = (ids != pad_id) & (torch.rand(ids.shape, device=device) < 0.1)
+            opt.zero_grad(set_to_none=True)
+            logits = model(ids.masked_fill(replace, unk_id))
+            loss = nn.functional.cross_entropy(logits, labels, label_smoothing=0.1)
+            loss.backward()
+            opt.step()
+            total += loss.item() * len(ids)
+            count += len(ids)
+        if not count:
+            raise ValueError("Empty training data")
+        history.append(total / count)
+        schedule.step()
+    model.eval()
+    return history

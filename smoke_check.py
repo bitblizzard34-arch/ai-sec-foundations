@@ -11,19 +11,19 @@ from b01_mlp import FeedForwardNN
 from b02_activations import sigmoid, tanh, relu, leaky_relu
 from b03_lenet import LeNet
 from b04_object_detection import filter_predictions
-from b05_rnn import RNNClassifier
-from b06_lstm import LSTMTextGenerator, generate_text
+from b05_rnn import RNNClassifier, training_set, fit_rnn
+from b06_lstm import LSTMTextGenerator, generate_text, fit_text
 import b07_dcgan as dcgan
 import b08_gan_stability as gan
 from b09_q_learning import QLearningAgent
 from b10_dqn import DQN, ReplayMemory, optimize_model
 from b11_gcn import GCN, normalize_adjacency, train_step
-from b12_transformer import TransformerEncoder
+from b12_transformer import TransformerEncoder, fit_encoder
 from b13_attention import MultiHeadAttention
-from b14_tensorboard import CNN, log_epoch
+from b14_tensorboard import CNN, fit_cnn, image_transform
 from b15_augmentation import build_comparison, training_transform
 from b16_cnn_compare import AlexNetMini, VGGNetMini
-from b17_bert import BertClassifier
+from b17_bert import BertClassifier, finetune_epoch
 
 
 def check_finite(tensor, shape):
@@ -39,9 +39,14 @@ def check_gan(generator, discriminator, shape, method):
     assert sample.abs().max() <= 1
     optimizer_g = torch.optim.Adam(generator.parameters())
     optimizer_d = torch.optim.Adam(discriminator.parameters())
-    result = gan.adversarial_step(
-        generator, discriminator, real, noise, (optimizer_g, optimizer_d), method
-    )
+    if method == "dcgan":
+        result = dcgan.dcgan_step(
+            generator, discriminator, real, noise, (optimizer_g, optimizer_d)
+        )
+    else:
+        result = gan.adversarial_step(
+            generator, discriminator, real, noise, (optimizer_g, optimizer_d), method
+        )
     assert all(math.isfinite(loss) for loss in result)
 
 
@@ -93,12 +98,24 @@ def main():
     })
     assert len(detections) == 1 and detections[0]["label_id"] == 2
     check_finite(RNNClassifier()(torch.randn(4, 10, 1)), (4, 2))
+    digits = torch.randint(0, 10, (8, 20))
+    labels = ((digits[:, :-1] == 7) & (digits[:, 1:] == 5)).any(1).long()
+    data = training_set(digits[:4], labels[:4], (digits[4:], labels[4:]), hard_count=4)
+    x_train, y_train = data.tensors
+    assert (x_train[-4:, :2, 0] == torch.tensor([7, 5])).all() and y_train[-4:].all()
+    check_finite(fit_rnn(data, epochs=1)(x_train), (12, 2))
     lstm = LSTMTextGenerator(8)
+    vocab = {c: i for i, c in enumerate("abcdefgh")}
+    history = fit_text(lstm, ["ab" * 8, "cd" * 8], ["efgh" * 4], vocab, epochs=1, length=4)
+    assert math.isfinite(history[0])
+    prefix = torch.tensor([[0, 1, 2, 3], [0, 1, 6, 7]])
+    outputs = lstm(prefix)
+    torch.testing.assert_close(outputs[0, :2], outputs[1, :2])
     check_finite(lstm(torch.zeros(4, 5, dtype=torch.long)), (4, 5, 8))
     assert len(generate_text(lstm, "a", {c: i for i, c in enumerate("abcdefgh")},
                              length=4)) == 5
 
-    check_gan(dcgan.Generator(), dcgan.Discriminator(), (4, 100, 1, 1), "vanilla")
+    check_gan(dcgan.Generator(), dcgan.Discriminator(), (4, 100, 1, 1), "dcgan")
     for method in ("vanilla", "smoothing", "gp"):
         check_gan(gan.Generator(), gan.Discriminator(), (4, 100), method)
     check_finite(gan.warm_start(images.mul(2).sub(1), epochs=1).eval()(
@@ -123,7 +140,12 @@ def main():
         torch.tensor([0, 1, 2, -1]), torch.tensor([True, True, True, False])
     ))
     ids = torch.randint(0, 32, (4, 10))
-    check_finite(TransformerEncoder(32)(ids), (4, 4))
+    classes = torch.arange(4)
+    encoder = TransformerEncoder(32)
+    original = ids.clone()
+    loss = fit_encoder(encoder, [(ids, classes)], pad_id=0, unk_id=1, epochs=1)
+    assert math.isfinite(loss[0]) and torch.equal(original, ids)
+    check_finite(encoder(ids), (4, 4))
     hidden, attention = MultiHeadAttention(128, 4)(torch.randn(4, 10, 128))
     check_finite(hidden, (4, 10, 128))
     check_finite(attention, (4, 4, 10, 10))
@@ -132,14 +154,25 @@ def main():
     cnn = CNN()
     check_finite(cnn(images), (4, 10))
     writer = RecordingWriter()
-    log_epoch(writer, 0, cnn, 0.1, 0.98, images)
+    image = image_transform(True)(Image.new("L", (28, 28)))
+    check_finite(image, (1, 28, 28))
+    ema, score = fit_cnn([(images, classes)], [(torch.rand_like(images), classes)],
+                         writer, epochs=1)
+    assert 0 <= score <= 1 and not ema.training
     assert {"Train/Loss", "Eval/Accuracy", "MNIST/Samples"} <= writer.tags
-    for name, model in build_comparison().items():
+    pair = build_comparison()
+    for a, b in zip(pair["baseline"].parameters(), pair["augmented"].parameters()):
+        torch.testing.assert_close(a, b)
+        assert a.data_ptr() != b.data_ptr()
+    for name, model in pair.items():
         image = training_transform(name == "augmented")(Image.new("L", (28, 28)))
         check_finite(model(image.unsqueeze(0)), (1, 10))
     for model in (LeNet(), AlexNetMini(), VGGNetMini()):
         check_finite(model.eval()(images), (4, 10))
-    check_finite(BertClassifier(ToyBackbone())(ids, torch.ones_like(ids)), (4, 4))
+    bert = BertClassifier(ToyBackbone())
+    mask = torch.ones_like(ids)
+    assert math.isfinite(finetune_epoch(bert, [(ids, mask, classes)]))
+    check_finite(bert(ids, mask), (4, 4))
     print("B01-B17 smoke checks passed.")
 
 

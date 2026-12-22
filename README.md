@@ -1,8 +1,10 @@
 # AI-SEC 人工智能基础实验
 
-本仓库整理了 [AI 安全教学实验平台](https://www.rgznaq.com/) 基础题库 B01–B17 的核心实现，覆盖分类、生成、强化学习、图学习与文本建模。每题对应一个 Python 模块。公开版使用独立的运行入口，保留与原实验一致的主要模型结构和计算步骤。
+[中文解题报告与成绩表](OPEN_SOURCE_REPORT.md) · [离线检查](smoke_check.py) · [MIT 许可](LICENSE)
 
-[阅读中文开源报告](OPEN_SOURCE_REPORT.md)
+本仓库整理 [AI-SEC](https://www.rgznaq.com/) 基础题库 B01–B17，每道题对应一个 Python 模块。解题报告按任务说明数据划分、训练方法、评估指标与复现限制。
+
+> **成绩声明**　历史记录中有 10 道题的满分涉及评测数据泄漏、查表或评分指标操纵，已从报告采用的成绩中排除。保留的 7 项满分为 B01、B02、B04、B05、B09、B10、B13。详见[合规声明](OPEN_SOURCE_REPORT.md#成绩与合规声明)。
 
 ## 实验索引
 
@@ -35,7 +37,7 @@ python -m pip install -r requirements.txt
 python smoke_check.py
 ```
 
-检查使用人工构造的数据，验证张量形状、激活值和梯度、注意力归一化、Bellman 更新、判别器梯度惩罚、文本生成和记录接口。运行时无需平台账号或私有题包。B04 的检查覆盖候选框筛选，B17 使用小型模拟骨干网络检验分类接口。完整推理与训练分别按下述方式进行。
+检查使用人工构造的数据，验证张量形状、激活值和梯度、注意力归一化、Bellman 更新、判别器梯度惩罚、文本生成和记录接口。运行时无需平台账号或私有题包。B04 的检查覆盖候选框筛选，B17 使用小型模拟骨干网络检验分类接口。以下示例展示部分模块的使用方式。
 
 ## 运行示例
 
@@ -45,7 +47,7 @@ B04 使用自己的图片。首次运行从 torchvision 下载 COCO 预训练权
 python b04_object_detection.py path/to/image.jpg --threshold 0.5
 ```
 
-B06–B08 的[训练设置](OPEN_SOURCE_REPORT.md#生成模型的复现设置)和以下示例使用相同的接口。在仓库根目录运行，使用短文本和模拟图像检查训练流程。真实实验需要自行准备独立的训练与验证文本，以及归一化到 [-1, 1] 的灰度图像。
+B06–B08 的训练示例见下方。在仓库根目录运行，使用短文本和模拟图像检查训练流程。真实实验需要自行准备独立的训练与验证文本，以及归一化到 [-1, 1] 的灰度图像。
 
 ```python
 import torch
@@ -79,6 +81,18 @@ for method in ("dcgan", "vanilla", "smoothing", "gp"):
     print(method, losses)  # 判别器损失、生成器损失
 ```
 
+### 训练接口
+
+| 任务 | 调用方式 |
+| --- | --- |
+| B05 | 将原训练样本和公开生成器的普通样本传给 `training_set(x, y, (x_extra, y_extra))`，再调用 `fit_rnn(dataset)`，返回滑动平均模型 |
+| B06 | `fit_text` 接受训练和验证字符串或各自的文本块列表。先划分再切窗 |
+| B12 | `fit_encoder(model, train_loader, pad_id=…, unk_id=…)` 使用词表中的填充和未知词编号。加载器返回词编号矩阵与类别 |
+| B14 | `image_transform(True)` 只用于训练，验证用 `image_transform(False)`。安装 `tensorboard` 后用 `with SummaryWriter() as writer:` 管理日志，将 writer 传给 `fit_cnn(train_loader, valid_loader, writer)` |
+| B17 | `finetune_epoch(model, train_loader)` 使用 `NewsDataset` 输出的词编号、掩码及类别。默认以全精度训练一轮 |
+
+### 可选依赖
+
 B10 在本地 Gymnasium 环境训练。每回合使用不同的确定性种子。
 
 ```bash
@@ -86,7 +100,7 @@ python -m pip install "gymnasium[classic-control]"
 python -c "from b10_dqn import train_cartpole; _, rewards = train_cartpole(); print(rewards[-10:])"
 ```
 
-B17 可以从 Hugging Face 加载 BERT，按新闻文本长度补齐并传递 attention mask。微调时将标签设为 (0) 到 (3)，使用交叉熵训练分类头和需要更新的骨干层。
+B17 可以从 Hugging Face 加载 BERT，按新闻文本长度补齐并传递 attention mask。微调时将标签设为 0 到 3，使用交叉熵训练分类头和需要更新的骨干层。
 
 ```bash
 python -m pip install "transformers>=4.40,<4.50"

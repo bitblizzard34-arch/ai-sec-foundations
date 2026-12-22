@@ -52,14 +52,21 @@ def character_windows(text, vocabulary, length=100):
 
 def fit_text(model, train_text, valid_text, vocabulary, epochs=10, lr=0.001,
              batch_size=64, seed=42, length=100):
-    """用分开的文本构造窗口，返回逐轮验证交叉熵并恢复最优参数。"""
+    """接受字符串或文本块列表，窗口不跨块，返回逐轮验证交叉熵并恢复最优参数。"""
     if epochs < 1:
         raise ValueError("epochs must be positive")
     device = model.embedding.weight.device
 
     def batches(text, stride, size, shuffle):
-        x, y = character_windows(text, vocabulary, length)
-        data = torch.utils.data.TensorDataset(x[::stride], y[::stride])
+        blocks = [text] if isinstance(text, str) else text
+        parts = []
+        for block in blocks:
+            if len(block) > length:
+                x, y = character_windows(block, vocabulary, length)
+                parts.append(torch.utils.data.TensorDataset(x[::stride], y[::stride]))
+        if not parts:
+            raise ValueError("At least one text block must exceed the window length")
+        data = torch.utils.data.ConcatDataset(parts)
         return torch.utils.data.DataLoader(
             data, batch_size=size, shuffle=shuffle,
             generator=torch.Generator().manual_seed(seed))
